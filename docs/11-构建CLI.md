@@ -1,5 +1,89 @@
 # 构建 CLI · nekotool
 
+## 0. 完整构建流程
+
+本节给出从源码到可部署产物的完整流程；各命令细节见后续章节。
+
+### 0.1 前置要求
+
+| 项 | 要求 |
+|---|---|
+| Go | 1.23+（支持当前 `go.mod` 版本） |
+| Make | GNU Make（可选，推荐用于一键构建） |
+| 系统 | Linux / macOS 构建机；交叉编译固定 `CGO_ENABLED=0`，无需目标平台 C 工具链 |
+| 目录 | 所有命令在仓库根目录执行 |
+
+### 0.2 准备构建期配置
+
+业务配置在构建期固化进二进制，运行时服务不读配置文件。仓库中 `nekotool.yaml` 只含占位符，可直接入库；真实敏感值通过环境变量注入，或复制为不入库的 `nekotool.local.yaml` 后使用 `--config ./nekotool.local.yaml`。
+
+最小构建需准备以下环境变量（完整字段见 [配置参考](04-配置参考.md)）：
+
+```bash
+export NEKO_API_DOMAIN='https://api.example.com'      # 客户端注册 API 地址
+export NEKO_PROXY_USER='neko'                         # 可选，默认 neko
+export NEKO_PROXY_PASS='<proxy-password>'             # 客户端/服务端出口代理认证密码
+export NEKO_ADMIN_TOKEN='<admin-token>'               # 管理接口 Bearer Token
+export NEKO_API_KEY='<api-key>'                       # server 与 tunnel 互认的 X-Neko-Key
+export NEKO_REDIS_ADDR='127.0.0.1:6379'               # 按实际 Redis 地址
+export NEKO_REDIS_PASSWORD='<redis-password>'
+export NEKO_REDIS_DB='0'                              # server 与 tunnel 必须一致
+export NEKO_TUNNEL_API_URL='http://127.0.0.1:8080/api/v1'
+export NEKO_TRUSTED_PROXIES='<nginx-cidr>'            # 生产填 nginx 实际网段
+```
+
+说明：
+
+- `NEKO_REDIS_USERNAME` 默认 `tunnel_sub`，用于网关只读 Pub/Sub 账号；未配置 Redis ACL 的最小单机验证可设为 `default`。
+- `NEKO_ACCESS_REDIS_USERNAME` / `NEKO_ACCESS_REDIS_PASSWORD` 为访问控制规则独立可写账号，留空时使用 Redis default 用户。
+- `NEKO_FRP_TOKEN` / `NEKO_FRP_PUBLIC_ADDR` / `NEKO_FRP_BIND_PORT` / `NEKO_INSTANCE_ID` 可按 `neko-server` 节点在启动时覆盖，无需逐节点重新构建。
+- Docker Compose 部署时，构建期地址应使用容器网络名，例如 `NEKO_REDIS_ADDR=redis:6379`、`NEKO_TUNNEL_API_URL=http://neko-server:8080/api/v1`，详见 [部署指南](05-部署指南.md)。
+
+### 0.3 一键构建（推荐）
+
+```bash
+make          # 等价于 make all：构建 nekotool → 缺失时生成 SM2 密钥 → 构建三端
+make verify   # 校验三端注入结果
+```
+
+`make` 的 `ensure-keys` 会在密钥缺失时执行 `nekotool --if-missing keygen`，已存在则跳过，不会覆盖；因此无需预先手动 `keygen`。
+
+### 0.4 分步构建
+
+不使用 Make 时可直接调用 `nekotool`：
+
+```bash
+# 1. 构建构建工具本身
+go build -o ./bin/nekotool ./cmd/nekotool
+
+# 2. 生成 SM2 密钥（已存在默认拒绝覆盖，幂等 CI 可加 --if-missing）
+./bin/nekotool --config ./nekotool.yaml keygen
+
+# 3. 构建三端（或 client / server / tunnel）
+./bin/nekotool --config ./nekotool.yaml build all
+
+# 4. 校验注入值与版本
+./bin/nekotool --config ./nekotool.yaml verify
+```
+
+### 0.5 产物
+
+```text
+bin/
+├── nekotool
+├── neko-server
+├── neko-tunnel
+└── neko-client-<goos>-<goarch>   # 客户端按 platforms 生成，Windows 带 .exe
+```
+
+客户端默认平台列表见 `nekotool.yaml` 的 `services.client.platforms`，可用 `--platform` 或 `make build-client-one P=linux/arm64` 覆盖。
+
+### 0.6 构建后部署
+
+- 直接部署：见 [部署指南](05-部署指南.md) 第 4~7 节；构建产物携带配置与密钥，分发二进制后直接启动。
+- Docker Compose 单机：先完成本节构建，再按 [部署指南](05-部署指南.md) 第 8 节准备 `deploy/.env` 并执行 `docker compose up -d --build`。
+- 构建验证失败时不要部署；先运行 `make verify`，并按第 7 节核对注入摘要与版本。
+
 ## 1. 定位
 
 `nekotool` 是 NekoTunnel 唯一的构建工具，负责：
