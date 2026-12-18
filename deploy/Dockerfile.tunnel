@@ -1,0 +1,22 @@
+# neko-tunnel 网关运行时镜像。
+#
+# 设计要点（对应 RULES C1/V1/D4）：
+#   - 镜像只打包构建机已生成好的二进制（网关配置由 nekotool 编译期注入）。
+#   - 网关不注入 SM2 密钥，通过 API Key 鉴权；前端静态资源已由 embed.FS 打入二进制。
+#   - 时区由 compose 只读挂载宿主机 /etc/localtime 与 /etc/timezone；tzdata 仅作兜底。
+#   - 因此必须先执行 `nekotool build tunnel`，产物位于 bin/neko-tunnel。
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S neko && adduser -S -G neko neko
+
+# 构建上下文为仓库根目录（context: .），二进制来自 bin/。
+COPY bin/neko-tunnel /usr/local/bin/neko-tunnel
+RUN chmod 0755 /usr/local/bin/neko-tunnel
+
+USER neko
+
+# 1080 为代理入口（HTTP/SOCKS5），8081 为 Web 面板。
+EXPOSE 1080 8081
+
+ENTRYPOINT ["/usr/local/bin/neko-tunnel"]

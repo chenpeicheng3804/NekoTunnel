@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NekoTunnel 管理面板</title>
+  <script>
+    // 主题需在样式加载前确定，避免闪屏；与 setTheme 的判断保持一致。
+    try {
+      var t = localStorage.getItem('nekotunnel-theme');
+      if (!t) t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    } catch (e) {}
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --bg: #f2f3fa;
+      --wash: rgba(79, 140, 247, .08);
+      --surface: #ffffff;
+      --surface-hv: #f5f6fc;
+      --surface-alt: #f8f9fd;
+      --border: #e5e7f1;
+      --text: #16192b;
+      --text-soft: #5a6178;
+      --text-faint: #7b8298;
+      --primary: #4f8cf7;
+      --primary-hv: #3b76e0;
+      --primary-sub: #eef4ff;
+      --success: #10b981;
+      --success-sub: #ecfdf5;
+      --success-text: #047857;
+      --danger: #ef4444;
+      --danger-sub: #fef2f2;
+      --danger-text: #c62828;
+      --warn: #f59e0b;
+      --warn-sub: #fffbeb;
+      --shadow: 0 1px 2px rgba(20, 24, 45, .04), 0 1px 6px rgba(20, 24, 45, .03);
+      --radius: 12px;
+      --sidebar-w: 248px;
+      --ease: cubic-bezier(.4, 0, .2, 1);
+    }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0c0e17;
+      --wash: rgba(106, 164, 251, .10);
+      --surface: #171a24;
+      --surface-hv: #1e212c;
+      --surface-alt: #1b1e29;
+      --border: #282b3a;
+      --text: #e9ebf2;
+      --text-soft: #aab1c6;
+      --text-faint: #8a92ab;
+      --primary: #6aa4fb;
+      --primary-hv: #8bbaff;
+      --primary-sub: #16233a;
+      --success-sub: #0a2e20;
+      --success-text: #34d399;
+      --danger-sub: #2e1018;
+      --danger-text: #f87171;
+      --warn-sub: #2e2208;
+      --shadow: 0 1px 3px rgba(0, 0, 0, .3);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    body {
+      font-family: var(--font-sans); font-size: 14px; line-height: 1.55;
+      color: var(--text); background: var(--bg); min-height: 100vh;
+      transition: background .22s var(--ease), color .22s var(--ease);
+    }
+    body::before {
+      content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+      background: radial-gradient(760px 360px at 14% -12%, var(--wash), transparent 68%),
+                  radial-gradient(680px 340px at 88% -16%, var(--wash), transparent 70%);
+    }
+    .ico { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    .sidebar {
+      position: fixed; inset: 0 auto 0 0; z-index: 40; width: var(--sidebar-w);
+      display: flex; flex-direction: column; gap: 14px; padding: 18px 14px 14px;
+      background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto;
+      transition: transform .22s var(--ease);
+    }
+    .sb-brand { padding: 0 6px; display: flex; flex-direction: column; gap: 6px; }
+    .sb-title { font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
+    .sb-meta { font-size: 11px; color: var(--text-faint); display: flex; align-items: center; gap: 6px; }
+    .sb-ver { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 100px; padding: 2px 9px; font-weight: 650; }
+    .sb-nav { display: flex; flex-direction: column; gap: 2px; }
+    .sb-item {
+      width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 11px;
+      border: none; border-radius: 8px; background: transparent; color: var(--text-soft);
+      font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+      transition: background .14s var(--ease), color .14s var(--ease);
+    }
+    .sb-item:hover { background: var(--surface-hv); color: var(--text); }
+    .sb-item.cur { background: var(--primary-sub); color: var(--primary); }
+    .sb-item .ico { width: 17px; height: 17px; opacity: .8; }
+    .sb-item.cur .ico { opacity: 1; }
+    .sb-foot { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .sb-status { display: flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 12px; color: var(--text-soft); }
+    .sb-status .label { margin-left: auto; color: var(--text-faint); font-size: 11px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); flex-shrink: 0; }
+    .dot.on { background: var(--success); box-shadow: 0 0 0 3px var(--success-sub); }
+    .dot.off { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-sub); }
+    .sb-tools { display: flex; gap: 6px; padding: 0 4px; }
+    .sb-tool {
+      flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px;
+      background: var(--surface-alt); color: var(--text-soft); font: inherit; font-size: 12px;
+      cursor: pointer; transition: color .14s, border-color .14s;
+    }
+    .sb-tool:hover { color: var(--primary); border-color: var(--primary); }
+    .scrim { display: none; position: fixed; inset: 0; z-index: 30; background: rgba(20, 24, 45, .45); }
+
+    .content { margin-left: var(--sidebar-w); min-height: 100vh; }
+    .topbar { display: none; }
+    .content-inner { max-width: 1280px; margin: 0 auto; padding: 26px 28px 48px; }
+    .conn-banner {
+      display: none; align-items: center; gap: 10px; margin-bottom: 18px; padding: 10px 14px;
+      border: 1px solid var(--danger); background: var(--danger-sub); color: var(--danger-text);
+      border-radius: 10px; font-size: 13px;
+    }
+    .conn-banner.show { display: flex; }
+    .conn-banner .btn { margin-left: auto; }
+    .view-head { margin-bottom: 18px; }
+    .view-head h1 { font-size: 21px; font-weight: 750; letter-spacing: -.01em; }
+    .view-head p { margin-top: 3px; color: var(--text-faint); font-size: 12.5px; }
+    .view[hidden] { display: none !important; }
+    .view { display: block; }
+
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .panel-hd {
+      display: flex; align-items: center; gap: 8px; padding: 13px 16px; border-bottom: 1px solid var(--border);
+      font-size: 13px; font-weight: 700;
+    }
+    .panel-hd .ico { color: var(--primary); }
+    .panel-bd { padding: 16px; }
+    .status-strip { margin-bottom: 16px; }
+    .status-panel { display: flex; align-items: center; gap: 16px; padding: 16px 18px; }
+    .status-main { display: flex; align-items: center; gap: 9px; margin-top: 4px; font-size: 16px; font-weight: 700; }
+    .status-label { font-size: 11px; font-weight: 650; color: var(--text-faint); text-transform: uppercase; letter-spacing: .06em; }
+    .status-meta { margin-top: 6px; font-size: 12px; color: var(--text-faint); }
+    .status-meta b { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+    .status-panel .btn { margin-left: auto; }
+
+    .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
+    .stat-card {
+      position: relative; background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; overflow: hidden;
+      transition: transform .16s var(--ease), box-shadow .16s var(--ease);
+    }
+    .stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(20, 24, 45, .08); }
+    .stat-card .stat-ico { position: absolute; right: 14px; top: 14px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: var(--primary-sub); color: var(--primary); }
+    .stat-card .stat-ico .ico { width: 17px; height: 17px; }
+    .stat-card.ok .stat-ico { background: var(--success-sub); color: var(--success-text); }
+    .stat-card.bad .stat-ico { background: var(--danger-sub); color: var(--danger-text); }
+    .stat-card.warn .stat-ico { background: var(--warn-sub); color: var(--warn); }
+    .stat-val { display: block; font-size: 26px; font-weight: 750; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .stat-lbl { display: block; margin-top: 5px; font-size: 12px; color: var(--text-faint); }
+    .stat-card.clickable { cursor: pointer; }
+    .stat-card.clickable:hover { border-color: var(--primary); }
+    .stat-card.clickable .stat-lbl::after { content: ' · 筛选'; opacity: .55; }
+    .stat-card.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-sub); }
+    .stat-card.selected .stat-lbl::after { content: ' · 筛选中'; opacity: 1; color: var(--primary); }
+
+    .domain-list { display: flex; flex-direction: column; gap: 11px; }
+    .domain-row { display: grid; grid-template-columns: minmax(120px, 260px) 1fr 68px; align-items: center; gap: 12px; font-size: 12.5px; }
+    .domain-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
+    .bar { height: 7px; border-radius: 100px; background: var(--surface-alt); overflow: hidden; }
+    .bar > span { display: block; height: 100%; border-radius: 100px; background: var(--primary); }
+    .domain-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+    .empty { padding: 22px; text-align: center; color: var(--text-faint); font-size: 13px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { font-size: 11px; font-weight: 700; color: var(--text-faint); text-transform: uppercase; letter-spacing: .04em; background: var(--surface-alt); position: sticky; top: 0; }
+    tbody tr:hover { background: var(--surface-hv); }
+    tbody tr:last-child td { border-bottom: none; }
+    .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 100px; font-size: 11px; font-weight: 700; }
+    .badge.on { background: var(--success-sub); color: var(--success-text); }
+    .badge.off { background: var(--danger-sub); color: var(--danger-text); }
+    .score { display: flex; align-items: center; gap: 8px; min-width: 110px; }
+    .score .bar { flex: 1; }
+    .score .bar > span { background: var(--success); }
+    .score.mid .bar > span { background: var(--warn); }
+    .score.low .bar > span { background: var(--danger); }
+    .score em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--text-soft); width: 24px; text-align: right; }
+    .link-btn { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; color: var(--primary); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 4px; border-radius: 5px; }
+    .link-btn:hover { background: var(--primary-sub); }
+    .search { border: 1px solid var(--border); background: var(--surface-alt); color: var(--text); border-radius: 8px; padding: 7px 11px; font: inherit; font-size: 12.5px; min-width: 230px; }
+    .panel-hd .search { margin-left: auto; }
+
+    .notice { display: flex; gap: 9px; align-items: flex-start; padding: 11px 13px; margin-bottom: 16px; border-radius: 9px; background: var(--primary-sub); color: var(--text-soft); font-size: 12.5px; }
+    .notice .ico { color: var(--primary); margin-top: 2px; }
+    .acl-grid { display: grid; gap: 16px; }
+    .cfg-stack { display: flex; flex-direction: column; gap: 16px; }
+    .cfg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+    .cfg-field label { display: block; font-size: 12.5px; font-weight: 650; margin-bottom: 5px; color: var(--text-soft); }
+    .cfg-field input, .cfg-field select {
+      width: 100%; box-sizing: border-box; padding: 8px 10px; font: inherit; font-size: 12.5px;
+      border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); color: var(--text);
+    }
+    .cfg-field input:focus, .cfg-field select:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px var(--primary-sub); }
+    .cfg-field .hint { margin-top: 5px; font-size: 11px; color: var(--text-faint); }
+    .cfg-check { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 12.5px; color: var(--text-soft); }
+    .cfg-check input { width: 15px; height: 15px; accent-color: var(--primary); }
+    .acl-field label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 650; margin-bottom: 7px; }
+    .acl-field label .ico { width: 14px; height: 14px; color: var(--text-faint); }
+    .acl-field textarea {
+      width: 100%; min-height: 96px; resize: vertical; box-sizing: border-box;
+      background: var(--surface-alt); color: var(--text); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.6;
+    }
+    .acl-field textarea:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px var(--primary-sub); }
+    .acl-field .hint { margin-top: 6px; font-size: 11.5px; color: var(--text-faint); }
+    .form-actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+    .form-msg { font-size: 12px; color: var(--text-faint); }
+    .form-msg.ok { color: var(--success-text); }
+    .form-msg.bad { color: var(--danger-text); }
+
+    .log-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .pills { display: inline-flex; gap: 3px; padding: 3px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 9px; }
+    .pill { border: none; background: transparent; color: var(--text-faint); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 6px; cursor: pointer; transition: background .14s, color .14s; }
+    .pill:hover { color: var(--text); }
+    .pill.cur { background: var(--surface); color: var(--primary); box-shadow: var(--shadow); }
+    .pill .cnt { margin-left: 5px; font-size: 10px; opacity: .65; font-variant-numeric: tabular-nums; }
+    .log-hint { font-size: 11.5px; color: var(--text-faint); }
+    .log-toolbar .search { min-width: 180px; flex: 1; }
+    .log-toolbar .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+    .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-soft); cursor: pointer; user-select: none; }
+    .log-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 8px 0; max-height: 560px; overflow: auto; }
+    .log-row { position: relative; display: grid; grid-template-columns: 148px 66px 62px 1fr; gap: 10px; align-items: start; padding: 5px 38px 5px 14px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.5; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .log-row:last-child { border-bottom: none; }
+    .log-row:hover { background: var(--surface-hv); }
+    .log-row.active { background: var(--primary-sub); box-shadow: inset 3px 0 0 var(--primary); }
+    .log-copy { position: absolute; right: 8px; top: 4px; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-faint); cursor: pointer; opacity: 0; transition: opacity .14s, color .14s; }
+    .log-row:hover .log-copy, .log-row.active .log-copy { opacity: 1; }
+    .log-copy:hover { color: var(--primary); border-color: var(--primary); }
+    .log-copy .ico { width: 13px; height: 13px; }
+    .log-box:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .log-shortcuts { margin-left: 12px; font-size: 11px; }
+    .log-time { color: var(--text-faint); }
+    .log-lv { font-weight: 700; font-size: 11px; }
+    .log-lv.INFO { color: var(--success-text); }
+    .log-lv.WARNING { color: var(--warn); }
+    .log-lv.ERROR { color: var(--danger-text); }
+    .log-cat { color: var(--primary); font-size: 11px; }
+    .log-msg { color: var(--text-soft); white-space: pre-wrap; word-break: break-word; }
+    .log-meta { margin-top: 8px; font-size: 11px; color: var(--text-faint); }
+    .sel { border: 1px solid var(--border); background: var(--surface-alt); color: var(--text); border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 12px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 8px 15px; border: 1px solid var(--border); border-radius: 8px;
+      background: var(--surface-alt); color: var(--text-soft); font: inherit; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: background .14s, color .14s, border-color .14s;
+    }
+    .btn:hover { color: var(--text); border-color: var(--text-faint); }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn.primary:hover { background: var(--primary-hv); border-color: var(--primary-hv); }
+    .btn.sm { padding: 6px 11px; font-size: 12px; }
+    .btn .ico { width: 14px; height: 14px; }
+
+    .filter-hint { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--text-faint); }
+    .panel-hd .search + .filter-hint { margin-left: 8px; }
+    .link-btn.danger { color: var(--danger-text); }
+    .link-btn.danger:hover { background: var(--danger-sub); }
+
+    .toast {
+      position: fixed; right: 22px; bottom: 22px; z-index: 100; max-width: 340px;
+      padding: 11px 16px; border-radius: 10px; background: var(--text); color: var(--bg);
+      font-size: 12.5px; box-shadow: 0 10px 28px rgba(0, 0, 0, .25);
+      opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .2s, transform .2s;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 980px) {
+      .sidebar { transform: translateX(-100%); }
+      body.nav-open .sidebar { transform: translateX(0); }
+      body.nav-open .scrim { display: block; }
+      .content { margin-left: 0; }
+      .topbar {
+        display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+        background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20;
+      }
+      .topbar strong { font-size: 14px; }
+      .topbar .btn { margin-left: auto; }
+      .content-inner { padding: 20px 16px 40px; }
+      .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 620px) {
+      .stat-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+      .stat-val { font-size: 21px; }
+      .domain-row { grid-template-columns: minmax(90px, 150px) 1fr 56px; }
+      .search { min-width: 0; width: 100%; margin-top: 10px; }
+      .panel-hd { flex-wrap: wrap; }
+      .log-row { grid-template-columns: 1fr; gap: 2px; }
+      .log-toolbar .right { margin-left: 0; width: 100%; }
+      .cfg-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+  </svg>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-brand">
+        <span class="sb-title">NekoTunnel 控制面板</span>
+        <span class="sb-meta"><span class="sb-ver" id="sbVer">v—</span></span>
+      </div>
+      <nav class="sb-nav" id="sbNav">
+        <button class="sb-item cur" data-tab="overview"><svg class="ico"><use href="#i-grid"></use></svg>概览</button>
+        <button class="sb-item" data-tab="proxyconfig"><svg class="ico"><use href="#i-sliders"></use></svg>代理配置</button>
+        <button class="sb-item" data-tab="exits"><svg class="ico"><use href="#i-list"></use></svg>出口列表</button>
+        <button class="sb-item" data-tab="access"><svg class="ico"><use href="#i-shield"></use></svg>访问控制</button>
+        <button class="sb-item" data-tab="logs"><svg class="ico"><use href="#i-file-text"></use></svg>运行日志</button>
+      </nav>
+      <div class="sb-foot">
+        <div class="sb-status"><span class="dot" id="sbDot"></span><span id="sbText">--</span><span class="label">服务状态</span></div>
+        <div class="sb-tools">
+          <button class="sb-tool" id="themeBtn" onclick="cycleTheme()" type="button"><svg class="ico"><use href="#i-moon" id="themeIco"></use></svg><span id="themeLabel">深色</span></button>
+          <button class="sb-tool" onclick="refreshAll()" type="button"><svg class="ico"><use href="#i-refresh"></use></svg>刷新</button>
+        </div>
+      </div>
+    </aside>
+    <div class="scrim" id="scrim" onclick="toggleNav(false)"></div>
+
+    <main class="content">
+      <div class="topbar">
+        <button class="btn sm" onclick="toggleNav(true)" type="button" aria-label="打开导航"><svg class="ico"><use href="#i-bars"></use></svg></button>
+        <strong>NekoTunnel 控制面板</strong>
+        <button class="btn sm" id="themeBtnMobile" onclick="cycleTheme()" type="button"><svg class="ico"><use href="#i-moon" id="themeIcoMobile"></use></svg></button>
+      </div>
+
+      <div class="content-inner">
+        <div class="conn-banner" id="connBanner">
+          <svg class="ico"><use href="#i-warn"></use></svg>
+          <span>与服务端 API 未连接，当前出口数据可能不是最新状态。</span>
+          <button class="btn sm" onclick="refreshAll()" type="button"><svg class="ico"><use href="#i-refresh"></use></svg>重试</button>
+        </div>
+
+        <header class="view-head">
+          <h1 id="viewTitle">概览</h1>
+          <p id="viewSub">服务运行状态与访问统计</p>
+        </header>
+
+        <section class="view" id="view-overview">
+          <div class="status-strip">
+            <div class="panel status-panel">
+              <div>
+                <span class="status-label">同步状态</span>
+                <div class="status-main"><span class="dot" id="svcDot"></span><span id="svcText">--</span></div>
+                <div class="status-meta">同步版本 <b id="version">—</b></div>
+              </div>
+              <button class="btn" onclick="refreshAll()" type="button"><svg class="ico"><use href="#i-refresh"></use></svg>立即刷新</button>
+            </div>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-card clickable" data-ofilter="requests" onclick="setOverviewFilter('requests')"><span class="stat-ico"><svg class="ico"><use href="#i-activity"></use></svg></span><span class="stat-val" id="requests">—</span><span class="stat-lbl">总请求</span></div>
+            <div class="stat-card ok clickable" data-ofilter="successRate" onclick="setOverviewFilter('successRate')"><span class="stat-ico"><svg class="ico"><use href="#i-check"></use></svg></span><span class="stat-val" id="successRate">—</span><span class="stat-lbl">成功率</span></div>
+            <div class="stat-card bad clickable" data-ofilter="failures" onclick="setOverviewFilter('failures')"><span class="stat-ico"><svg class="ico"><use href="#i-x"></use></svg></span><span class="stat-val" id="failures">—</span><span class="stat-lbl">失败</span></div>
+            <div class="stat-card warn clickable" data-ofilter="active" onclick="setOverviewFilter('active')"><span class="stat-ico"><svg class="ico"><use href="#i-link"></use></svg></span><span class="stat-val" id="active">—</span><span class="stat-lbl">活跃连接</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-hd"><svg class="ico"><use href="#i-globe"></use></svg><span id="overviewPanelTitle">域名访问热度</span><span class="filter-hint" id="overviewFilterHint">点击上方指标筛选，再次点击取消</span></div>
+            <div class="panel-bd">
+              <div class="domain-list" id="domainList"><div class="empty">加载中…</div></div>
+              <div id="overviewExtra" hidden></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="view-proxyconfig" hidden>
+          <div class="cfg-stack">
+            <div class="panel">
+              <div class="panel-hd"><svg class="ico"><use href="#i-link"></use></svg>来源设置（API 代理）</div>
+              <div class="panel-bd">
+                <div class="cfg-grid">
+                  <div class="cfg-field"><label for="cfgApiURL">API 取代理地址</label><input id="cfgApiURL" type="url" placeholder="http://server/api/v1"><div class="hint">出口池数据来源；改动需重启同步器后生效。</div></div>
+                  <div class="cfg-field"><label for="cfgProxyUser">代理认证用户名</label><input id="cfgProxyUser" type="text" autocomplete="off"><div class="hint">回显为占位时保留原值。</div></div>
+                  <div class="cfg-field"><label for="cfgProxyPassword">代理认证密码</label><input id="cfgProxyPassword" type="password" autocomplete="new-password"><div class="hint">回显为 ******；留空表示保留原值。</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-hd"><svg class="ico"><use href="#i-list"></use></svg>出口轮换</div>
+              <div class="panel-bd"><div class="cfg-grid">
+                <div class="cfg-field"><label for="cfgMode">轮换模式</label><select id="cfgMode"><option value="cycle">按顺序使用（轮询）</option><option value="loadbalance">负载均衡（健康分加权）</option></select><div class="hint">立即生效。</div></div>
+                <div class="cfg-field"><label for="cfgLifetime">出口寿命·按时间（秒）</label><input id="cfgLifetime" type="number" min="0" placeholder="0"><div class="hint">0 表示不按时间轮换。</div></div>
+                <div class="cfg-field"><label for="cfgReqLimit">出口寿命·按次数</label><input id="cfgReqLimit" type="number" min="0" placeholder="0"><div class="hint">0 表示不限次数。</div></div>
+                <div class="cfg-field"><label for="cfgWait">无可用出口时排队（秒）</label><input id="cfgWait" type="number" min="0" placeholder="0"><div class="hint">0 表示立即失败。</div></div>
+              </div></div>
+            </div>
+            <div class="panel">
+              <div class="panel-hd"><svg class="ico"><use href="#i-check"></use></svg>可用性检测</div>
+              <div class="panel-bd"><div class="cfg-grid">
+                <div class="cfg-field"><label for="cfgCheckURL">测试目标地址</label><input id="cfgCheckURL" type="url" placeholder="https://www.example.com"><div class="hint">主动探测目标；留空则沿用现有拨号成败反馈。</div></div>
+                <div class="cfg-field"><label for="cfgCheckConc">批量检测并发数</label><input id="cfgCheckConc" type="number" min="1" value="4"><div class="hint">同时检测多少个出口。</div></div>
+                <div class="cfg-check"><input id="cfgCheckOnUse" type="checkbox"><span>取用前先校验出口可用性</span></div>
+              </div></div>
+            </div>
+            <div class="panel">
+              <div class="panel-hd"><svg class="ico"><use href="#i-activity"></use></svg>性能与并发</div>
+              <div class="panel-bd"><div class="cfg-grid">
+                <div class="cfg-field"><label for="cfgMaxConc">全局并发上限</label><input id="cfgMaxConc" type="number" min="0" placeholder="0"><div class="hint">0 表示不限；超限连接等待最多 2 秒后关闭。</div></div>
+                <div class="cfg-field"><label for="cfgMaxPerExit">单出口并发上限</label><input id="cfgMaxPerExit" type="number" min="0" placeholder="0"><div class="hint">0 表示不限。</div></div>
+                <div class="cfg-check"><input id="cfgAutoExpand" type="checkbox"><span>高峰期自动扩容（忽略单出口上限）</span></div>
+              </div></div>
+            </div>
+            <div class="form-actions panel" style="padding:14px 16px">
+              <button class="btn primary" onclick="saveProxyConfig()" type="button"><svg class="ico"><use href="#i-check"></use></svg>保存并生效</button>
+              <button class="btn" onclick="loadProxyConfig()" type="button">放弃修改</button>
+              <span class="form-msg" id="cfgMsg"></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="view-exits" hidden>
+          <div class="stat-grid">
+            <div class="stat-card clickable" data-efilter="total" onclick="setExitFilter('total')"><span class="stat-val" id="exitTotal">—</span><span class="stat-lbl">出口总数</span></div>
+            <div class="stat-card ok clickable" data-efilter="enabled" onclick="setExitFilter('enabled')"><span class="stat-val" id="exitEnabled">—</span><span class="stat-lbl">启用</span></div>
+            <div class="stat-card bad clickable" data-efilter="disabled" onclick="setExitFilter('disabled')"><span class="stat-val" id="exitDisabled">—</span><span class="stat-lbl">禁用</span></div>
+            <div class="stat-card warn clickable" data-efilter="conns" onclick="setExitFilter('conns')"><span class="stat-val" id="exitConns">—</span><span class="stat-lbl">活跃连接合计</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-hd">
+              <svg class="ico"><use href="#i-list"></use></svg><span id="exitPanelTitle">出口列表</span>
+              <input class="search" id="exitSearch" type="search" placeholder="搜索 ID / 地址 / 地区" oninput="renderExits()" aria-label="搜索出口">
+              <span class="filter-hint" id="exitFilterHint">点击上方指标筛选，再次点击取消</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>出口地址</th><th>省 / 市</th><th>健康分</th><th>活跃连接</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody id="exitRows"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="view-access" hidden>
+          <div class="panel">
+            <div class="panel-hd"><svg class="ico"><use href="#i-shield"></use></svg>访问控制（热更新，保存后立即生效）</div>
+            <div class="panel-bd">
+              <div class="notice"><svg class="ico"><use href="#i-info"></use></svg>
+                <span>白名单只作为<strong>免密名单</strong>：命中 IP 无需账号密码；名单外客户端仍可接入，但必须通过账号密码认证。黑名单为<strong>准入红线</strong>，命中即拒绝，优先级高于白名单。留空白名单表示不限制客户端。</span>
+              </div>
+              <div class="acl-grid">
+                <div class="acl-field">
+                  <label><svg class="ico"><use href="#i-check"></use></svg>免密名单（白名单，IP/CIDR，每行一条）</label>
+                  <textarea id="aclWhitelist" spellcheck="false" placeholder="10.0.0.0/8&#10;192.168.1.10"></textarea>
+                  <div class="hint">命中这些 IP 的客户端跳过账号密码认证。</div>
+                </div>
+                <div class="acl-field">
+                  <label><svg class="ico"><use href="#i-x"></use></svg>准入黑名单（IP/CIDR，优先级高于白名单）</label>
+                  <textarea id="aclBlacklist" spellcheck="false" placeholder="1.2.3.4"></textarea>
+                  <div class="hint">命中即拒绝接入。</div>
+                </div>
+                <div class="acl-field">
+                  <label><svg class="ico"><use href="#i-link"></use></svg>绕过名单（直连目标域名/IP，不走代理）</label>
+                  <textarea id="aclBypass" spellcheck="false" placeholder="localhost&#10;.example.com"></textarea>
+                  <div class="hint">匹配的目标直连，不经过出口。</div>
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" onclick="saveAccess()" type="button"><svg class="ico"><use href="#i-check"></use></svg>保存并生效</button>
+                <button class="btn" onclick="loadAccess()" type="button">放弃修改</button>
+                <span class="form-msg" id="aclMsg"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="view" id="view-logs" hidden>
+          <div class="log-toolbar">
+            <div class="pills" id="logModes">
+              <button class="pill cur" data-mode="realtime" onclick="setLogMode('realtime')" type="button">实时日志</button>
+              <button class="pill" data-mode="summary" onclick="setLogMode('summary')" type="button">访问统计</button>
+              <button class="pill" data-mode="records" onclick="setLogMode('records')" type="button">访问记录明细</button>
+            </div>
+            <span class="log-hint" id="logModeHint">实时日志、访问统计与访问记录明细</span>
+          </div>
+          <div class="log-toolbar">
+            <div class="pills" id="logCats">
+              <button class="pill cur" data-cat="all" onclick="setLogCat('all')" type="button">全部<span class="cnt">0</span></button>
+              <button class="pill" data-cat="register" onclick="setLogCat('register')" type="button">主程序<span class="cnt">0</span></button>
+              <button class="pill" data-cat="proxy" onclick="setLogCat('proxy')" type="button">代理<span class="cnt">0</span></button>
+              <button class="pill" data-cat="access" onclick="setLogCat('access')" type="button">访问<span class="cnt">0</span></button>
+              <button class="pill" data-cat="pool" onclick="setLogCat('pool')" type="button">池<span class="cnt">0</span></button>
+            </div>
+            <div class="pills" id="logLevels">
+              <button class="pill cur" data-lv="" onclick="setLogLevel('')" type="button">全部</button>
+              <button class="pill" data-lv="IMPORTANT" onclick="setLogLevel('IMPORTANT')" type="button">重要</button>
+              <button class="pill" data-lv="INFO" onclick="setLogLevel('INFO')" type="button">信息</button>
+              <button class="pill" data-lv="WARNING" onclick="setLogLevel('WARNING')" type="button">警告</button>
+              <button class="pill" data-lv="ERROR" onclick="setLogLevel('ERROR')" type="button">错误</button>
+              <button class="pill" data-lv="CRITICAL" onclick="setLogLevel('CRITICAL')" type="button">严重错误</button>
+            </div>
+            <input class="search" id="logSearch" type="search" placeholder="搜索日志正文…" oninput="onLogSearch()" aria-label="搜索日志">
+            <div class="right">
+              <label class="toggle" onclick="toggleLogAuto()" title="暂停后不再自动拉取日志"><span class="dot on" id="logAutoDot"></span><span id="logAutoText">自动刷新</span></label>
+              <button class="btn sm" onclick="loadLogs()" type="button"><svg class="ico"><use href="#i-refresh"></use></svg>刷新</button>
+              <button class="btn sm" onclick="exportLogs()" type="button"><svg class="ico"><use href="#i-download"></use></svg>导出</button>
+            </div>
+          </div>
+          <div class="notice" style="margin-bottom:12px"><svg class="ico"><use href="#i-info"></use></svg>
+            <span>主程序＝节点注册/注销等生命周期（register.log），池类日志当前版本未产生；严重错误当前等价错误级别。访问统计与明细基于 access.log 解析。</span>
+          </div>
+          <div class="panel">
+            <div class="panel-hd"><svg class="ico"><use href="#i-file-text"></use></svg><span id="logPanelTitle">实时日志</span>
+              <select class="sel" id="logLimit" onchange="loadLogs()" style="margin-left:auto" aria-label="显示条数">
+                <option value="100">最近 100 条</option>
+                <option value="300" selected>最近 300 条</option>
+                <option value="1000">最近 1000 条</option>
+              </select>
+            </div>
+            <div class="panel-bd" style="padding:0">
+              <div class="log-box" id="logBox" tabindex="0" aria-label="实时日志，可用方向键选择、Ctrl+C 复制"><div class="empty">加载中…</div></div>
+              <div class="table-wrap" id="summaryWrap" hidden>
+                <table>
+                  <thead><tr><th>出口地址</th><th>成功</th><th>失败</th><th>合计</th><th>成功率</th><th>最后访问</th></tr></thead>
+                  <tbody id="summaryRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody>
+                </table>
+              </div>
+              <div class="table-wrap" id="recordsWrap" hidden>
+                <table>
+                  <thead><tr><th>时间</th><th>结果</th><th>客户端</th><th>目标</th><th>出口</th><th>方法</th><th>耗时</th><th>状态</th><th>原因</th></tr></thead>
+                  <tbody id="recordRows"><tr><td colspan="9" class="empty">加载中…</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="log-meta"><span id="logSummary">—</span><span class="log-shortcuts">↑↓ 选择 · Enter / Ctrl+C 复制 · Esc 取消</span></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    var TITLES = {
+      overview: ['概览', '服务运行状态与访问统计'],
+      proxyconfig: ['代理配置', 'API代理来源、出口轮换、可用性检测与性能并发'],
+      exits: ['出口列表', '当前出口池中的节点及其健康状态'],
+      access: ['访问控制', '名单热更新，保存后立即生效'],
+      logs: ['运行日志', '实时日志、访问统计与访问记录明细']
+    };
+    var state = { status: {}, stats: {}, exits: [], accessLoaded: false, tab: 'overview', overviewFilter: '', exitFilter: '' };
+    var logState = { sub: 'realtime', cat: 'all', level: '', keyword: '', limit: 300, auto: true, items: [], counts: {}, selected: -1 };
+    var $ = function (id) { return document.getElementById(id); };
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function fmtNum(n) { return Number(n || 0).toLocaleString('zh-CN'); }
+    function toast(msg) {
+      var el = $('toast'); el.textContent = msg; el.classList.add('show');
+      clearTimeout(toast._t); toast._t = setTimeout(function () { el.classList.remove('show'); }, 2600);
+    }
+
+    function toggleNav(open) { document.body.classList.toggle('nav-open', !!open); }
+
+    function setTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      var next = t === 'dark' ? 'light' : 'dark';
+      var icon = '#i-' + (next === 'dark' ? 'moon' : 'sun');
+      $('themeIco').setAttribute('href', icon);
+      $('themeIcoMobile').setAttribute('href', icon);
+      $('themeLabel').textContent = next === 'dark' ? '深色' : '浅色';
+      try { localStorage.setItem('nekotunnel-theme', t); } catch (e) {}
+    }
+    function cycleTheme() { setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); }
+
+    function switchTab(name) {
+      state.tab = name;
+      document.querySelectorAll('.sb-item[data-tab]').forEach(function (b) { b.classList.toggle('cur', b.dataset.tab === name); });
+      ['overview', 'proxyconfig', 'exits', 'access', 'logs'].forEach(function (n) { $('view-' + n).hidden = (n !== name); });
+      $('viewTitle').textContent = TITLES[name][0];
+      $('viewSub').textContent = TITLES[name][1];
+      document.body.dataset.tab = name;
+      try { localStorage.setItem('nekotunnel-tab', name); } catch (e) {}
+      toggleNav(false);
+      if (name === 'access' && !state.accessLoaded) loadAccess();
+      if (name === 'proxyconfig') loadProxyConfig();
+      if (name === 'logs') loadLogs();
+    }
+
+    function applyStatus() {
+      var s = state.status || {};
+      var on = !!s.connected;
+      $('svcDot').className = 'dot ' + (on ? 'on' : 'off');
+      $('sbDot').className = 'dot ' + (on ? 'on' : 'off');
+      $('svcText').textContent = on ? '已连接' : '未连接';
+      $('sbText').textContent = on ? '已连接' : '未连接';
+      $('version').textContent = s.version == null ? '—' : fmtNum(s.version);
+      $('sbVer').textContent = s.version == null ? 'v—' : 'v' + s.version;
+      $('connBanner').classList.toggle('show', !on);
+    }
+
+    function applyStats() {
+      var s = state.stats || {};
+      var req = Number(s.requests || 0), fail = Number(s.failures || 0);
+      $('requests').textContent = fmtNum(req);
+      $('failures').textContent = fmtNum(fail);
+      $('active').textContent = fmtNum(s.active);
+      $('successRate').textContent = req > 0 ? (Math.max(0, req - fail) / req * 100).toFixed(1) + '%' : '—';
+      renderOverviewDetail();
+    }
+
+    function renderExits() {
+      var all = state.exits || [];
+      var f = state.exitFilter || '';
+      document.querySelectorAll('[data-efilter]').forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.efilter === f);
+      });
+      var titles = { '': '出口列表', total: '出口列表', enabled: '出口列表（启用）', disabled: '出口列表（禁用）', conns: '出口列表（活跃连接）' };
+      var title = titles[f] || titles[''];
+      $('exitPanelTitle').textContent = title;
+      $('exitFilterHint').textContent = f ? '已筛选：' + title + '（再次点击取消）' : '点击上方指标筛选，再次点击取消';
+      var list = all.slice();
+      if (f === 'enabled') list = list.filter(function (e) { return e.enabled; });
+      else if (f === 'disabled') list = list.filter(function (e) { return !e.enabled; });
+      else if (f === 'conns') list = list.filter(function (e) { return Number(e.active_conns || 0) > 0; });
+      var q = ($('exitSearch').value || '').trim().toLowerCase();
+      if (q) list = list.filter(function (e) {
+        return [e.id, e.endpoint, e.province, e.city].some(function (v) { return String(v == null ? '' : v).toLowerCase().indexOf(q) >= 0; });
+      });
+      state.exitsFiltered = list;
+      $('exitTotal').textContent = fmtNum(all.length);
+      $('exitEnabled').textContent = fmtNum(all.filter(function (e) { return e.enabled; }).length);
+      $('exitDisabled').textContent = fmtNum(all.filter(function (e) { return !e.enabled; }).length);
+      $('exitConns').textContent = fmtNum(all.reduce(function (n, e) { return n + Number(e.active_conns || 0); }, 0));
+      var body = $('exitRows');
+      if (!list.length) {
+        body.innerHTML = '<tr><td colspan="7" class="empty">' + (all.length ? '没有匹配的出口' : '暂无出口') + '</td></tr>';
+        return;
+      }
+      body.innerHTML = list.map(function (e, idx) {
+        var score = Math.max(0, Math.min(100, Number(e.score || 0)));
+        var cls = score >= 80 ? '' : (score >= 50 ? ' mid' : ' low');
+        var region = [e.province, e.city].filter(function (v) { return v !== 0 && v != null; }).map(esc).join(' / ') || '—';
+        return '<tr>' +
+          '<td class="mono">' + esc(e.id) + '</td>' +
+          '<td class="mono">' + esc(e.endpoint) + '</td>' +
+          '<td>' + region + '</td>' +
+          '<td><span class="score' + cls + '"><span class="bar"><span style="width:' + score + '%"></span></span><em>' + score + '</em></span></td>' +
+          '<td class="mono">' + fmtNum(e.active_conns) + '</td>' +
+          '<td style="white-space:nowrap"><span class="badge ' + (e.enabled ? 'on' : 'off') + '">' + (e.enabled ? '启用' : '禁用') + '</span>' +
+          '<button class="link-btn' + (e.enabled ? ' danger' : '') + '" style="margin-left:8px" onclick="toggleExitEnabled(' + idx + ')" type="button">' + (e.enabled ? '禁用' : '启用') + '</button></td>' +
+          '<td style="white-space:nowrap"><button class="link-btn" onclick="copyText(state.exitsFiltered[' + idx + '].endpoint)" type="button"><svg class="ico"><use href="#i-copy"></use></svg>复制</button></td>' +
+          '</tr>';
+      }).join('');
+    }
+
+    function copyText(text, msg) {
+      if (!text) return;
+      var done = msg || ('已复制：' + text);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast(done); }, function () { fallbackCopy(text, done); });
+      } else { fallbackCopy(text, done); }
+    }
+    function fallbackCopy(text, done) {
+      var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast(done || ('已复制：' + text)); } catch (e) { toast('复制失败'); }
+      document.body.removeChild(ta);
+    }
+
+    function detailTable(headers, rows) {
+      if (!rows.length) return '<div class="empty">暂无数据</div>';
+      return '<div class="table-wrap"><table><thead><tr>' +
+        headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + rows.map(function (r) {
+          return '<tr>' + r.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    function detailExitRows(list) {
+      return list.map(function (e) {
+        var region = [e.province, e.city].filter(function (v) { return v !== 0 && v != null; }).map(esc).join(' / ') || '—';
+        return [esc(e.id), esc(e.endpoint), region,
+          '<span class="badge ' + (e.enabled ? 'on' : 'off') + '">' + (e.enabled ? '启用' : '禁用') + '</span>',
+          Math.max(0, Math.min(100, Number(e.score || 0))), fmtNum(e.active_conns)];
+      });
+    }
+    function renderDomainList(rows) {
+      var box = $('domainList');
+      if (!rows.length) { box.innerHTML = '<div class="empty">暂无访问记录</div>'; return; }
+      var max = rows[0][1] || 1;
+      box.innerHTML = rows.map(function (r) {
+        var pct = Math.max(2, Math.round(r[1] / max * 100));
+        return '<div class="domain-row"><span class="domain-name" title="' + esc(r[0]) + '">' + esc(r[0]) + '</span>' +
+          '<span class="bar"><span style="width:' + pct + '%"></span></span>' +
+          '<span class="domain-num">' + fmtNum(r[1]) + '</span></div>';
+      }).join('');
+    }
+    function setOverviewFilter(type) {
+      state.overviewFilter = state.overviewFilter === type ? '' : type;
+      var extra = $('overviewExtra');
+      extra.dataset.loaded = '';
+      extra.dataset.ts = '0';
+      renderOverviewDetail();
+    }
+    function renderOverviewDetail() {
+      var type = state.overviewFilter || '';
+      var s = state.stats || {};
+      var total = Number(s.requests || 0), fail = Number(s.failures || 0), ok = Math.max(0, total - fail);
+      var titles = {
+        '': '域名访问热度', requests: '总请求 · 域名明细', successRate: '成功率 · 请求汇总',
+        failures: '失败 · 最近重要日志', active: '活跃连接 · 出口明细'
+      };
+      var title = titles[type] || titles[''];
+      $('overviewPanelTitle').textContent = title;
+      $('overviewFilterHint').textContent = type ? '已筛选：' + title + '（再次点击取消）' : '点击上方指标筛选，再次点击取消';
+      document.querySelectorAll('[data-ofilter]').forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.ofilter === type);
+      });
+      var list = $('domainList'), extra = $('overviewExtra');
+      var domains = s.domains || {};
+      var drows = Object.keys(domains).map(function (k) { return [k, Number(domains[k] || 0)]; })
+        .sort(function (a, b) { return b[1] - a[1]; });
+      if (!type || type === 'requests') {
+        list.hidden = false; extra.hidden = true;
+        renderDomainList(drows.slice(0, 12));
+        return;
+      }
+      list.hidden = true; extra.hidden = false;
+      if (type === 'successRate') {
+        var summary = [
+          ['总请求', fmtNum(total), '自启动累计'],
+          ['成功', fmtNum(ok), total ? (ok / total * 100).toFixed(1) + '%' : '—'],
+          ['失败', fmtNum(fail), total ? (fail / total * 100).toFixed(1) + '%' : '—']
+        ];
+        extra.innerHTML = detailTable(['指标', '数值', '说明'], summary) +
+          '<div style="margin:14px 0 8px;font-size:12px;font-weight:700">域名请求 Top 20</div>' +
+          detailTable(['域名', '请求数'], drows.slice(0, 20).map(function (r) { return [esc(r[0]), fmtNum(r[1])]; }));
+        return;
+      }
+      if (type === 'failures') {
+        var now = Date.now();
+        if (extra.dataset.loaded !== '1' || now - Number(extra.dataset.ts || 0) > 30000) {
+          extra.innerHTML = '<div class="empty">加载中…</div>';
+          extra.dataset.ts = String(now);
+          fetch('/api/panel/logs?category=all&level=IMPORTANT&limit=100').then(function (r) { return r.json(); }).then(function (d) {
+            if (state.overviewFilter !== 'failures') return;
+            var items = (d.items || []).filter(function (e) { return e.level === 'ERROR' || e.level === 'WARNING'; });
+            var rows = items.map(function (e) {
+              var lv = e.level === 'ERROR' ? 'ERROR' : 'WARNING';
+              return [esc(e.time), '<span class="log-lv ' + lv + '">' + lv + '</span>', esc(e.category), esc(e.message)];
+            });
+            extra.innerHTML = '<div style="margin-bottom:8px;font-size:12px">累计失败 <strong>' + fmtNum(fail) +
+              '</strong> · 最近重要日志 ' + items.length + ' 条</div>' + detailTable(['时间', '级别', '类别', '内容'], rows);
+            extra.dataset.loaded = '1';
+          }).catch(function () {
+            if (state.overviewFilter === 'failures') extra.innerHTML = '<div class="empty">日志加载失败</div>';
+          });
+        }
+        return;
+      }
+      var activeExits = (state.exits || []).filter(function (e) { return Number(e.active_conns || 0) > 0; });
+      extra.innerHTML = '<div style="margin-bottom:8px;font-size:12px">共 ' + activeExits.length + ' 个出口有活跃连接</div>' +
+        detailTable(['ID', '出口地址', '省/市', '状态', '健康分', '活跃连接'], detailExitRows(activeExits));
+    }
+    function setExitFilter(type) {
+      state.exitFilter = state.exitFilter === type ? '' : type;
+      renderExits();
+    }
+    function toggleExitEnabled(idx) {
+      var e = (state.exitsFiltered || [])[idx];
+      if (!e) return;
+      fetch('/api/panel/exits/' + encodeURIComponent(e.id) + '/enabled', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !e.enabled })
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.error) { toast('操作失败：' + d.error); return; }
+        toast((e.enabled ? '已禁用 ' : '已启用 ') + e.id);
+        refreshAll();
+      }).catch(function () { toast('操作失败'); });
+    }
+    function durToSec(v) {
+      if (typeof v === 'number') return Math.round(v / 1000);
+      var m = /^(\d+(?:\.\d+)?)s$/.exec(v || '');
+      return m ? Number(m[1]) : 0;
+    }
+    function secToDur(n) { return Number(n || 0) + 's'; }
+    function loadProxyConfig() {
+      var msg = $('cfgMsg'); msg.textContent = '加载中…'; msg.className = 'form-msg';
+      fetch('/api/panel/proxy-config').then(function (r) { return r.json(); }).then(function (c) {
+        $('cfgApiURL').value = c.api_url || '';
+        $('cfgProxyUser').value = c.proxy_user || '';
+        $('cfgProxyPassword').value = c.proxy_password || '';
+        $('cfgMode').value = c.selection_mode || 'cycle';
+        $('cfgLifetime').value = durToSec(c.exit_lifetime);
+        $('cfgReqLimit').value = c.exit_request_limit || 0;
+        $('cfgWait').value = durToSec(c.exit_wait_timeout);
+        $('cfgCheckURL').value = c.check_url || '';
+        $('cfgCheckConc').value = c.check_concurrency || 4;
+        $('cfgCheckOnUse').checked = !!c.check_on_use;
+        $('cfgMaxConc').value = c.max_concurrent || 0;
+        $('cfgMaxPerExit').value = c.max_concurrent_per_exit || 0;
+        $('cfgAutoExpand').checked = !!c.auto_expand;
+        msg.textContent = '';
+      }).catch(function () { msg.textContent = '配置加载失败'; msg.className = 'form-msg bad'; });
+    }
+    function saveProxyConfig() {
+      var msg = $('cfgMsg'); msg.textContent = '保存中…'; msg.className = 'form-msg';
+      var body = {
+        api_url: $('cfgApiURL').value.trim(),
+        proxy_user: $('cfgProxyUser').value.trim(),
+        proxy_password: $('cfgProxyPassword').value,
+        selection_mode: $('cfgMode').value,
+        exit_lifetime: secToDur($('cfgLifetime').value),
+        exit_request_limit: Number($('cfgReqLimit').value) || 0,
+        exit_wait_timeout: secToDur($('cfgWait').value),
+        check_url: $('cfgCheckURL').value.trim(),
+        check_on_use: $('cfgCheckOnUse').checked,
+        check_concurrency: Number($('cfgCheckConc').value) || 4,
+        max_concurrent: Number($('cfgMaxConc').value) || 0,
+        max_concurrent_per_exit: Number($('cfgMaxPerExit').value) || 0,
+        auto_expand: $('cfgAutoExpand').checked
+      };
+      fetch('/api/panel/proxy-config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+        .then(function (res) {
+          if (!res.ok) {
+            msg.textContent = '失败：' + (res.data.error || '未知错误');
+            msg.className = 'form-msg bad';
+            return;
+          }
+          msg.textContent = '已生效（来源设置需重启）';
+          msg.className = 'form-msg ok';
+          toast('代理配置已生效');
+          loadProxyConfig();
+        })
+        .catch(function (e) { msg.textContent = '保存失败：' + e; msg.className = 'form-msg bad'; });
+    }
+    function lines(items) { return (items || []).join('\n'); }
+    function parseLines(text) { return (text || '').split('\n').map(function (s) { return s.trim(); }).filter(function (s) { return s.length > 0; }); }
+    function loadAccess() {
+      var msg = $('aclMsg'); msg.textContent = '加载中…'; msg.className = 'form-msg';
+      fetch('/api/panel/access').then(function (r) { return r.json(); }).then(function (rules) {
+        $('aclWhitelist').value = lines(rules.whitelist);
+        $('aclBlacklist').value = lines(rules.blacklist);
+        $('aclBypass').value = lines(rules.bypass);
+        state.accessLoaded = true;
+        msg.textContent = '';
+      }).catch(function () { msg.textContent = '规则加载失败'; msg.className = 'form-msg bad'; });
+    }
+    function saveAccess() {
+      var msg = $('aclMsg'); msg.textContent = '保存中…'; msg.className = 'form-msg';
+      var body = {
+        whitelist: parseLines($('aclWhitelist').value),
+        blacklist: parseLines($('aclBlacklist').value),
+        bypass: parseLines($('aclBypass').value)
+      };
+      fetch('/api/panel/access', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+        .then(function (res) {
+          if (res.ok) {
+            msg.textContent = '已生效'; msg.className = 'form-msg ok'; toast('访问控制规则已生效');
+            $('aclWhitelist').value = lines(res.data.whitelist);
+            $('aclBlacklist').value = lines(res.data.blacklist);
+            $('aclBypass').value = lines(res.data.bypass);
+          } else {
+            msg.textContent = '失败：' + (res.data.error || '未知错误'); msg.className = 'form-msg bad';
+          }
+        })
+        .catch(function (e) { msg.textContent = '保存失败：' + e; msg.className = 'form-msg bad'; });
+    }
+
+    function refreshAll() {
+      return Promise.all([
+        fetch('/api/panel/status').then(function (r) { return r.json(); }),
+        fetch('/api/panel/stats').then(function (r) { return r.json(); }),
+        fetch('/api/panel/exits').then(function (r) { return r.json(); })
+      ]).then(function (r) {
+        state.status = r[0]; state.stats = r[1]; state.exits = r[2].items || [];
+        applyStatus(); applyStats(); renderExits();
+      }).catch(function () {
+        $('exitRows').innerHTML = '<tr><td colspan="7" class="empty">数据加载失败，点击重试</td></tr>';
+      });
+    }
+
+    function setLogMode(mode) {
+      logState.sub = mode;
+      $('logModes').querySelectorAll('.pill').forEach(function (b) { b.classList.toggle('cur', b.dataset.mode === mode); });
+      $('logPanelTitle').textContent = { realtime: '实时日志', summary: '访问统计（按出口汇总）', records: '访问记录明细' }[mode];
+      $('logModeHint').textContent = { realtime: '实时日志、访问统计与访问记录明细', summary: '按出口聚合成功/失败与成功率', records: '逐条访问记录，可搜索与导出' }[mode];
+      $('logBox').hidden = mode !== 'realtime';
+      $('summaryWrap').hidden = mode !== 'summary';
+      $('recordsWrap').hidden = mode !== 'records';
+      loadLogs();
+    }
+    function updateCounts(counts) {
+      logState.counts = counts || {};
+      var c = logState.counts;
+      var vals = {
+        all: Number(c.access || 0) + Number(c.proxy || 0) + Number(c.register || 0),
+        register: Number(c.register || 0),
+        proxy: Number(c.proxy || 0),
+        access: Number(c.access || 0),
+        pool: 0
+      };
+      $('logCats').querySelectorAll('.pill').forEach(function (b) {
+        var n = b.querySelector('.cnt');
+        if (n) n.textContent = vals[b.dataset.cat] || 0;
+      });
+    }
+    function parseAccessMessage(msg) {
+      var m = /^\[(成功|失败)\] 客户端 (\S+) 上游 (\S+) 目标 (\S+) (\S+) (\d+)ms 状态 (\S+)(?: 原因 (.*))?$/.exec(msg || '');
+      if (!m) return null;
+      return { success: m[1] === '成功', client: m[2], upstream: m[3], target: m[4], method: m[5], duration: Number(m[6]), status: m[7], reason: m[8] || '' };
+    }
+    function renderSummary(items) {
+      var map = {};
+      items.forEach(function (e) {
+        var p = parseAccessMessage(e.message);
+        if (!p) return;
+        var k = p.upstream;
+        if (!map[k]) map[k] = { success: 0, failure: 0, last: '' };
+        if (p.success) map[k].success++; else map[k].failure++;
+        map[k].last = e.time;
+      });
+      var rows = Object.keys(map).map(function (k) {
+        var v = map[k], total = v.success + v.failure;
+        return { upstream: k, success: v.success, failure: v.failure, total: total,
+          rate: total ? (v.success / total * 100).toFixed(1) + '%' : '—', last: v.last };
+      }).sort(function (a, b) { return b.total - a.total; });
+      var body = $('summaryRows');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="6" class="empty">暂无访问记录</td></tr>';
+        $('logSummary').textContent = '0 条';
+        return;
+      }
+      body.innerHTML = rows.map(function (r) {
+        return '<tr><td class="mono">' + esc(r.upstream) + '</td><td class="mono">' + r.success +
+          '</td><td class="mono">' + r.failure + '</td><td class="mono">' + r.total +
+          '</td><td>' + r.rate + '</td><td class="mono">' + esc(r.last) + '</td></tr>';
+      }).join('');
+      $('logSummary').textContent = rows.length + ' 个出口 · 基于最近 ' + items.length + ' 条访问日志';
+    }
+    function renderRecords(items) {
+      var list = items.map(function (e) { return { time: e.time, p: parseAccessMessage(e.message) }; })
+        .filter(function (x) { return x.p; });
+      var body = $('recordRows');
+      if (!list.length) {
+        body.innerHTML = '<tr><td colspan="9" class="empty">暂无访问记录</td></tr>';
+        $('logSummary').textContent = '0 条';
+        return;
+      }
+      body.innerHTML = list.map(function (x) {
+        var p = x.p;
+        return '<tr><td class="mono">' + esc(x.time) + '</td>' +
+          '<td><span class="badge ' + (p.success ? 'on' : 'off') + '">' + (p.success ? '成功' : '失败') + '</span></td>' +
+          '<td class="mono">' + esc(p.client) + '</td><td>' + esc(p.target) + '</td>' +
+          '<td class="mono">' + esc(p.upstream) + '</td><td class="mono">' + esc(p.method) + '</td>' +
+          '<td class="mono">' + p.duration + 'ms</td><td class="mono">' + esc(p.status) + '</td>' +
+          '<td>' + esc(p.reason || '—') + '</td></tr>';
+      }).join('');
+      $('logSummary').textContent = list.length + ' 条访问记录 · 按时间顺序';
+    }
+    function setLogCat(v) {
+      logState.cat = v;
+      $('logCats').querySelectorAll('.pill').forEach(function (b) { b.classList.toggle('cur', b.dataset.cat === v); });
+      loadLogs();
+    }
+    function setLogLevel(v) {
+      logState.level = v;
+      $('logLevels').querySelectorAll('.pill').forEach(function (b) { b.classList.toggle('cur', b.dataset.lv === v); });
+      loadLogs();
+    }
+    function onLogSearch() {
+      logState.keyword = $('logSearch').value.trim();
+      clearTimeout(onLogSearch._t);
+      onLogSearch._t = setTimeout(loadLogs, 250);
+    }
+    function toggleLogAuto() {
+      logState.auto = !logState.auto;
+      $('logAutoDot').className = 'dot' + (logState.auto ? ' on' : '');
+      $('logAutoText').textContent = logState.auto ? '自动刷新' : '已暂停';
+    }
+    function loadLogs() {
+      logState.limit = Number($('logLimit').value) || 300;
+      var cat = logState.sub === 'realtime' ? logState.cat : 'access';
+      var q = '?category=' + encodeURIComponent(cat) +
+        '&level=' + encodeURIComponent(logState.level) +
+        '&q=' + encodeURIComponent(logState.keyword) +
+        '&limit=' + logState.limit;
+      fetch('/api/panel/logs' + q).then(function (r) { return r.json(); }).then(function (d) {
+        logState.items = d.items || [];
+        updateCounts(d.counts);
+        if (logState.sub === 'summary') renderSummary(logState.items);
+        else if (logState.sub === 'records') renderRecords(logState.items);
+        else renderLogs();
+      }).catch(function () {
+        $('logBox').innerHTML = '<div class="empty">日志加载失败，请点击重试</div>';
+        $('summaryRows').innerHTML = '<tr><td colspan="6" class="empty">加载失败</td></tr>';
+        $('recordRows').innerHTML = '<tr><td colspan="9" class="empty">加载失败</td></tr>';
+      });
+    }
+    function logLineText(e) {
+      return e.time + ' ' + e.level + ' [' + e.category + '] ' + e.message;
+    }
+    function selectLogLine(idx) {
+      var rows = $('logBox').querySelectorAll('.log-row');
+      if (!rows.length) return;
+      logState.selected = Math.max(0, Math.min(logState.items.length - 1, idx));
+      rows.forEach(function (r) { r.classList.toggle('active', Number(r.dataset.idx) === logState.selected); });
+      $('logBox').focus();
+    }
+    function copyLogLine(idx) {
+      var e = (logState.items || [])[idx];
+      if (!e) return;
+      selectLogLine(idx);
+      copyText(logLineText(e), '已复制第 ' + (idx + 1) + ' 行日志');
+    }
+    function renderLogs() {
+      var items = logState.items;
+      var box = $('logBox');
+      var stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+      if (logState.selected >= items.length) logState.selected = -1;
+      if (!items.length) {
+        box.innerHTML = '<div class="empty">暂无匹配日志</div>';
+        $('logSummary').textContent = '0 条';
+        return;
+      }
+      box.innerHTML = items.map(function (e, idx) {
+        var lv = ['INFO', 'WARNING', 'ERROR'].indexOf(e.level) >= 0 ? e.level : 'INFO';
+        return '<div class="log-row' + (idx === logState.selected ? ' active' : '') + '" data-idx="' + idx + '" onclick="selectLogLine(' + idx + ')">' +
+          '<span class="log-time">' + esc(e.time) + '</span>' +
+          '<span class="log-lv ' + lv + '">' + esc(e.level) + '</span>' +
+          '<span class="log-cat">' + esc(e.category) + '</span>' +
+          '<span class="log-msg">' + esc(e.message) + '</span>' +
+          '<button class="log-copy" type="button" title="复制此行 (Ctrl+C)" onclick="event.stopPropagation(); copyLogLine(' + idx + ')"><svg class="ico"><use href="#i-copy"></use></svg></button></div>';
+      }).join('');
+      if (stick) box.scrollTop = box.scrollHeight;
+      $('logSummary').textContent = items.length + ' 条 · 按时间顺序（最新在底部）· 只读日志文件尾部';
+    }
+    function exportLogs() {
+      if (!logState.items.length) { toast('当前没有可导出的日志'); return; }
+      var text = logState.items.map(function (e) {
+        return e.time + ' ' + e.level + ' [' + e.category + '] ' + e.message;
+      }).join('\n') + '\n';
+      var url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'neko-logs-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '') + '.txt';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast('已导出 ' + logState.items.length + ' 条日志');
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (state.tab === 'overview' && state.overviewFilter) setOverviewFilter(state.overviewFilter);
+      if (state.tab === 'exits' && state.exitFilter) setExitFilter(state.exitFilter);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (state.tab !== 'logs' || logState.sub !== 'realtime') return;
+      var ae = document.activeElement;
+      if (!ae || (ae.id !== 'logBox' && !$('logBox').contains(ae))) return;
+      var tag = (e.target.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      var items = logState.items || [];
+      if (!items.length) return;
+      var idx = logState.selected;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var step = e.key === 'ArrowDown' ? 1 : -1;
+        var next = idx < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, idx + step));
+        selectLogLine(next);
+        var row = $('logBox').querySelector('[data-idx="' + next + '"]');
+        if (row) row.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        logState.selected = -1;
+        $('logBox').querySelectorAll('.log-row').forEach(function (r) { r.classList.remove('active'); });
+        return;
+      }
+      var isCopy = e.key === 'Enter' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c');
+      if (isCopy) {
+        if (window.getSelection && String(window.getSelection()).length > 0) return;
+        if (idx < 0) return;
+        e.preventDefault();
+        copyLogLine(idx);
+      }
+    });
+
+    document.querySelectorAll('.sb-item[data-tab]').forEach(function (b) {
+      b.addEventListener('click', function () { switchTab(b.dataset.tab); });
+    });
+    var savedTheme = null;
+    try { savedTheme = localStorage.getItem('nekotunnel-theme'); } catch (e) {}
+    setTheme(savedTheme === 'dark' || (!savedTheme && document.documentElement.getAttribute('data-theme') === 'dark') ? 'dark' : 'light');
+    var savedTab = 'overview';
+    try { savedTab = localStorage.getItem('nekotunnel-tab') || 'overview'; } catch (e) {}
+    if (!TITLES[savedTab]) savedTab = 'overview';
+    switchTab(savedTab);
+    refreshAll();
+    setInterval(refreshAll, 5000);
+    setInterval(function () { if (state.tab === 'logs' && logState.auto) loadLogs(); }, 3000);
+  </script>
+</body>
+</html>

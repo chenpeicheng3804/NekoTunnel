@@ -1,0 +1,23 @@
+# neko-server 运行时镜像。
+#
+# 设计要点（对应 RULES C1/V1）：
+#   - 镜像只打包构建机已生成好的二进制（配置与 SM2 密钥在构建期由 nekotool 注入）。
+#   - 镜像内不放置任何配置文件，不读取环境变量覆盖，二进制是一份完整部署单元。
+#   - 时区由 compose 只读挂载宿主机 /etc/localtime 与 /etc/timezone；tzdata 仅作兜底。
+#   - 因此必须先在执行 docker compose build 之前完成 `nekotool build server`，
+#     产物位于 bin/neko-server。
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S neko && adduser -S -G neko neko
+
+# 构建上下文为仓库根目录（context: .），二进制来自 bin/。
+COPY bin/neko-server /usr/local/bin/neko-server
+RUN chmod 0755 /usr/local/bin/neko-server
+
+USER neko
+
+# 8080 为 API，7000 为 frps。
+EXPOSE 8080 7000
+
+ENTRYPOINT ["/usr/local/bin/neko-server"]
