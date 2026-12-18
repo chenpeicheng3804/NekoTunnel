@@ -1,5 +1,7 @@
 # NekoTunnel
 
+> English version: [README.en.md](README.en.md) · [English documentation index](docs/en/)
+>
 > **实现前必读：[RULES.md](RULES.md)** — 项目强制规则清单（配置注入、心跳、API、数据通道、验证口径）。
 
 SOCKS5 代理池 × frp 内网穿透 —— 一条隧道，无限出口。
