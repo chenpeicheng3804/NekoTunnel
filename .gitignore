@@ -18,6 +18,7 @@ keys/
 # 本地真值配置与环境变量（入库的 nekotool.yaml 只含占位符）
 *.local.yaml
 nekotool.bak
+nekotool.yaml
 .env
 .env.*
 .codebuddy
