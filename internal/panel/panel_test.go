@@ -25,6 +25,10 @@ type fakeStatus struct{}
 func (f *fakeStatus) Version() uint64 { return 42 }
 func (f *fakeStatus) Connected() bool { return true }
 
+type fakeSync struct{ calls int }
+
+func (f *fakeSync) TriggerSync() { f.calls++ }
+
 // TestGetExits 验证Get Exits 的行为。
 //
 // 前置条件：使用测试桩构造输入。
@@ -169,6 +173,18 @@ func TestGetStatusNil(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if resp["version"] == nil || resp["connected"] != false {
 		t.Fatalf("resp = %+v", resp)
+	}
+}
+
+// TestPostSync 验证面板手动同步接口触发一次同步。
+func TestPostSync(t *testing.T) {
+	fs := &fakeSync{}
+	p := New(nil, nil, nil)
+	p.SetSync(fs)
+	rec := httptest.NewRecorder()
+	p.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/panel/sync", nil))
+	if rec.Code != http.StatusOK || fs.calls != 1 {
+		t.Fatalf("status = %d, calls = %d", rec.Code, fs.calls)
 	}
 }
 

@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -16,11 +17,21 @@ type fakeClient struct {
 	mu      sync.Mutex
 	version uint64
 	items   map[string]store.Proxy
+	fail    bool
+}
+
+func (f *fakeClient) setFail(fail bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail = fail
 }
 
 func (f *fakeClient) Snapshot(_ context.Context) (uint64, []store.Proxy, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.fail {
+		return 0, nil, errors.New("api unavailable")
+	}
 	out := make([]store.Proxy, 0, len(f.items))
 	for _, p := range f.items {
 		out = append(out, p)
@@ -28,9 +39,12 @@ func (f *fakeClient) Snapshot(_ context.Context) (uint64, []store.Proxy, error) 
 	return f.version, out, nil
 }
 
-func (f *fakeClient) Changes(_ context.Context, since uint64) (uint64, []store.Proxy, bool, error) {
+func (f *fakeClient) Changes(_ context.Context, _ uint64) (uint64, []store.Proxy, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.fail {
+		return 0, nil, false, errors.New("api unavailable")
+	}
 	out := make([]store.Proxy, 0, len(f.items))
 	for _, p := range f.items {
 		out = append(out, p)
@@ -107,13 +121,11 @@ func TestSyncerStartAndIncremental(t *testing.T) {
 	s := New(fc, nil, p, Config{PollInterval: 100 * time.Millisecond})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatalf("start: %v", err)
-	}
+	s.Start(ctx)
 	defer s.Close()
-	if s.Version() != 1 || len(s.Proxies()) != 1 {
-		t.Fatalf("initial sync failed: v=%d proxies=%v", s.Version(), s.Proxies())
-	}
+	waitFor(t, time.Second, func() bool {
+		return s.Version() == 1 && len(s.Proxies()) == 1 && s.Connected()
+	})
 	if _, err := p.Get(); err != nil {
 		t.Fatalf("pool not populated: %v", err)
 	}
@@ -123,10 +135,9 @@ func TestSyncerStartAndIncremental(t *testing.T) {
 	fc.items["px2"] = store.Proxy{ID: "px2", Endpoint: "b:2", City: 440200}
 	fc.mu.Unlock()
 	s.Wake()
-	time.Sleep(60 * time.Millisecond)
-	if s.Version() != 2 || len(s.Proxies()) != 2 {
-		t.Fatalf("incremental sync failed: v=%d proxies=%v", s.Version(), s.Proxies())
-	}
+	waitFor(t, time.Second, func() bool {
+		return s.Version() == 2 && len(s.Proxies()) == 2
+	})
 }
 
 // TestSyncerNotifier 验证Syncer Notifier 的行为。
@@ -141,19 +152,57 @@ func TestSyncerNotifier(t *testing.T) {
 	s := New(fc, n, p, Config{PollInterval: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := s.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
+	s.Start(ctx)
 	defer s.Close()
+	waitFor(t, time.Second, func() bool { return s.Connected() })
 	fc.mu.Lock()
 	fc.version = 3
 	fc.items["px1"] = store.Proxy{ID: "px1", Endpoint: "a:1"}
 	fc.mu.Unlock()
 	n.ch <- 3
-	time.Sleep(60 * time.Millisecond)
-	if s.Version() != 3 {
-		t.Fatalf("notifier did not trigger sync, version = %d", s.Version())
+	waitFor(t, time.Second, func() bool { return s.Version() == 3 })
+}
+
+// TestSyncerStartBeforeServer 验证 API 不可用时 Start 不阻塞，服务恢复后可重新连接。
+func TestSyncerStartBeforeServer(t *testing.T) {
+	fc := &fakeClient{
+		fail:    true,
+		version: 7,
+		items:   map[string]store.Proxy{"px1": {ID: "px1", Endpoint: "a:1"}},
 	}
+	p := pool.New(pool.Config{})
+	defer p.Close()
+	s := New(fc, nil, p, Config{PollInterval: time.Hour})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	started := time.Now()
+	s.Start(ctx)
+	defer s.Close()
+	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+		t.Fatalf("Start blocked for %v while API unavailable", elapsed)
+	}
+	if s.Connected() {
+		t.Fatal("should be disconnected before API recovery")
+	}
+
+	fc.setFail(false)
+	s.TriggerSync()
+	waitFor(t, time.Second, func() bool {
+		return s.Connected() && s.Version() == 7 && len(s.Proxies()) == 1
+	})
+}
+
+func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("condition not satisfied before timeout")
 }
 
 // TestParseVersion 验证Parse Version 的行为。

@@ -359,7 +359,7 @@
         <div class="conn-banner" id="connBanner">
           <svg class="ico"><use href="#i-warn"></use></svg>
           <span>与服务端 API 未连接，当前出口数据可能不是最新状态。</span>
-          <button class="btn sm" onclick="refreshAll()" type="button"><svg class="ico"><use href="#i-refresh"></use></svg>重试</button>
+          <button class="btn sm" onclick="syncNow()" type="button"><svg class="ico"><use href="#i-refresh"></use></svg>重新连接</button>
         </div>
 
         <header class="view-head">
@@ -899,6 +899,12 @@
       }).catch(function () {
         $('exitRows').innerHTML = '<tr><td colspan="7" class="empty">数据加载失败，点击重试</td></tr>';
       });
+    }
+
+    function syncNow() {
+      fetch('/api/panel/sync', { method: 'POST' })
+        .then(function () { return refreshAll(); })
+        .catch(function () { refreshAll(); });
     }
 
     function setLogMode(mode) {

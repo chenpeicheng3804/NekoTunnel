@@ -107,7 +107,7 @@ docker run -d --name neko-redis -p 6379:6379 redis:7-alpine \
 ./bin/neko-client-linux-amd64
 ```
 
-> 跨机部署时 `NEKO_API_DOMAIN` 需改为客户端可达的服务端地址；服务端 frps 地址可通过 `NEKO_FRP_PUBLIC_ADDR` 启动时覆盖。
+> `neko-tunnel` 不需要等待 `neko-server` 启动：未连接时面板显示“未连接”，后台按 `poll_interval` 自动重试，也可点击面板中的“重新连接”。跨机部署时 `NEKO_API_DOMAIN` 需改为客户端可达的服务端地址；服务端 frps 地址可通过 `NEKO_FRP_PUBLIC_ADDR` 启动时覆盖。
 
 ### 3. 验证
 

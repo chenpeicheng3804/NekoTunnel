@@ -196,41 +196,15 @@ func (s *statsProvider) Snapshot() panel.Stats {
 }
 
 // statusProvider 把 sync.Syncer 适配为 panel.StatusProvider。
-//
-// Connected 由外部原子布尔提供：Syncer 首次全量同步成功后置 true。
 type statusProvider struct {
-	syncer    *sync.Syncer
-	connected *atomicBool
+	syncer *sync.Syncer
 }
 
 // Version 返回当前同步到的出口版本号。
 func (s *statusProvider) Version() uint64 { return s.syncer.Version() }
 
-// Connected 返回与服务端 API 的连接状态。
-func (s *statusProvider) Connected() bool { return s.connected.Load() }
-
-// atomicBool 是轻量的原子布尔，避免为单一标志引入额外依赖。
-type atomicBool struct{ v chan bool }
-
-// newAtomicBool 创建初始值为 false 的 atomicBool。
-func newAtomicBool() *atomicBool {
-	ch := make(chan bool, 1)
-	ch <- false
-	return &atomicBool{v: ch}
-}
-
-// Load 读取当前值（取出后再放回，保持通道中始终有一个值）。
-func (b *atomicBool) Load() bool {
-	v := <-b.v
-	b.v <- v
-	return v
-}
-
-// Store 写入新值。
-func (b *atomicBool) Store(v bool) {
-	<-b.v
-	b.v <- v
-}
+// Connected 返回最近一次同步是否成功。
+func (s *statusProvider) Connected() bool { return s.syncer.Connected() }
 
 // exitConnectTimeout 是与出口本地代理完成 CONNECT 握手的最长等待时间。
 const exitConnectTimeout = 10 * time.Second

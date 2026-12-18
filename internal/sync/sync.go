@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -123,23 +124,25 @@ type Config struct {
 }
 
 // Syncer 将代理状态同步到出口池。
+//
+// Start 不等待 neko-server：首次全量同步在后台进行，失败后按 PollInterval
+// 自动重试；Notifier 或面板手动触发可立即重试。API 不可用时保留本地池，
+// Connected() 反映最近一次同步是否成功。
 type Syncer struct {
-	// Syncer 将代理状态从 API 同步到出口池。
-	//
-	// 启动时全量同步，之后按 PollInterval 定时增量拉取；
-	// 若配置 Notifier，收到版本号通知会立即触发一次增量。
-	// API/Redis 不可用时保留本地池继续服务，不阻断数据面。
 	client   Client
 	notifier Notifier
 	pool     *pool.Pool
 	cfg      Config
 
-	mu      sync.RWMutex
-	version uint64
-	proxies map[string]store.Proxy
-	stop    chan struct{}
-	done    chan struct{}
-	wake    chan struct{}
+	mu          sync.RWMutex
+	version     uint64
+	proxies     map[string]store.Proxy
+	initialized bool
+	connected   bool
+	lastErr     string
+	stop        chan struct{}
+	done        chan struct{}
+	wake        chan struct{}
 }
 
 // New 创建 Syncer。
@@ -155,15 +158,10 @@ func New(client Client, notifier Notifier, p *pool.Pool, cfg Config) *Syncer {
 	}
 }
 
-// Start 启动同步循环，先冷启动全量同步，再增量。
-func (s *Syncer) Start(ctx context.Context) error {
-	// Start 先做全量同步，成功后启动后台循环。
-	// 全量失败时返回错误，调用方应重试或降级。
-	if err := s.fullSync(ctx); err != nil {
-		return fmt.Errorf("initial sync: %w", err)
-	}
+// Start 启动后台同步循环，不等待首次同步完成。
+func (s *Syncer) Start(ctx context.Context) {
+	// 首次全量同步在 loop 内异步执行，避免 API 未就绪时阻塞 neko-tunnel 启动。
 	go s.loop(ctx)
-	return nil
 }
 
 // Close 停止同步。
@@ -176,6 +174,18 @@ func (s *Syncer) Close() {
 		close(s.stop)
 		<-s.done
 	}
+}
+
+// Connected 返回最近一次同步是否成功。
+func (s *Syncer) Connected() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.connected
+}
+
+// TriggerSync 手动触发一次同步，供控制台“重新连接”使用。
+func (s *Syncer) TriggerSync() {
+	s.Wake()
 }
 
 // Version 返回当前版本。
@@ -215,8 +225,55 @@ func (s *Syncer) fullSync(ctx context.Context) error {
 	return nil
 }
 
+func (s *Syncer) syncOnce(ctx context.Context) error {
+	s.mu.RLock()
+	initialized := s.initialized
+	s.mu.RUnlock()
+
+	var err error
+	if initialized {
+		err = s.incrementalSync(ctx)
+	} else {
+		err = s.fullSync(ctx)
+	}
+	if err == nil {
+		s.mu.Lock()
+		s.initialized = true
+		s.mu.Unlock()
+	}
+	s.recordSyncResult(err)
+	return err
+}
+
+// recordSyncResult 只在连接状态或错误变化时打日志，避免每轮重试刷屏。
+func (s *Syncer) recordSyncResult(err error) {
+	s.mu.Lock()
+	wasConnected := s.connected
+	lastErr := s.lastErr
+	if err == nil {
+		s.connected = true
+		s.lastErr = ""
+	} else {
+		s.connected = false
+		s.lastErr = err.Error()
+	}
+	s.mu.Unlock()
+
+	if err == nil {
+		if !wasConnected {
+			log.Printf("sync: connected to server API (version=%d)", s.Version())
+		}
+		return
+	}
+	if !wasConnected || s.lastErr != lastErr {
+		log.Printf("sync: server API unavailable: %v (will retry)", err)
+	}
+}
+
 func (s *Syncer) loop(ctx context.Context) {
 	defer close(s.done)
+	// 首次同步异步执行：neko-server 尚未启动时隧道与面板也能先起来。
+	_ = s.syncOnce(ctx)
 	t := time.NewTicker(s.cfg.PollInterval)
 	defer t.Stop()
 	for {
@@ -226,12 +283,12 @@ func (s *Syncer) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			_ = s.incrementalSync(ctx)
+			_ = s.syncOnce(ctx)
 		case <-s.wake:
-			_ = s.incrementalSync(ctx)
+			_ = s.syncOnce(ctx)
 		case v := <-s.notifierChannel(ctx):
 			_ = v
-			_ = s.incrementalSync(ctx)
+			_ = s.syncOnce(ctx)
 		}
 	}
 }

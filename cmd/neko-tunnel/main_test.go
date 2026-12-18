@@ -102,18 +102,6 @@ func TestStatsProvider(t *testing.T) {
 	}
 }
 
-// TestAtomicBool 验证原子布尔的读写。
-func TestAtomicBool(t *testing.T) {
-	b := newAtomicBool()
-	if b.Load() {
-		t.Fatal("initial value should be false")
-	}
-	b.Store(true)
-	if !b.Load() {
-		t.Fatal("value should be true")
-	}
-}
-
 // TestExitDialerBypass 验证绕过目标走直连而非出口池。
 //
 // 前置条件：本地 TCP echo 服务；access 配置 bypass 该主机。
@@ -164,11 +152,9 @@ func TestStatusProvider(t *testing.T) {
 	p := pool.New(pool.Config{})
 	sc := &fakeSyncClient{version: 42}
 	s := syncpkg.New(sc, nil, p, syncpkg.Config{PollInterval: time.Hour})
-	connected := newAtomicBool()
-	connected.Store(true)
-	sp := &statusProvider{syncer: s, connected: connected}
-	if sp.Connected() != true {
-		t.Error("connected should be true")
+	sp := &statusProvider{syncer: s}
+	if sp.Connected() {
+		t.Error("connected should be false before first sync")
 	}
 	// Version 在 Start 前为 0（未同步）；字段本身可读不 panic。
 	_ = sp.Version()

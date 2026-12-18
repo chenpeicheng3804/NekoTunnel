@@ -299,7 +299,15 @@ GET /api/panel/status
 
 返回 `{"version":42,"connected":true}`。
 
-### 6.5 访问控制规则
+### 6.5 手动同步
+
+```http
+POST /api/panel/sync
+```
+
+成功：`{"triggered":true}`；未注入同步触发器返回 404。用于 `neko-server` 后启动时在面板手动重新连接；后台也会按 `poll_interval` 自动重试。
+
+### 6.6 访问控制规则
 
 ```http
 GET /api/panel/access
@@ -315,7 +323,7 @@ Content-Type: application/json
 
 白名单仅作免密名单；黑名单优先拒绝；`bypass` 为目标绕过名单。校验失败返回 400。
 
-### 6.6 运行日志
+### 6.7 运行日志
 
 ```http
 GET /api/panel/logs?category=all&level=IMPORTANT&q=timeout&limit=300
@@ -345,7 +353,7 @@ GET /api/panel/logs?category=all&level=IMPORTANT&q=timeout&limit=300
 }
 ```
 
-### 6.7 代理运行配置
+### 6.8 代理运行配置
 
 ```http
 GET /api/panel/proxy-config

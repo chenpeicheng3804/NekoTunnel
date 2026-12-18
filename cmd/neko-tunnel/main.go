@@ -271,7 +271,8 @@ func isDirPath(p string) bool { return len(p) > 0 && p[len(p)-1] == '/' }
 //   - syncClient：替换 API 客户端（nil 时用真实 HTTP 客户端）；
 //   - ready：就绪回调，可为 nil。
 //
-// 首次全量同步失败时返回错误（无出口无法服务）；之后 API 不可用保留本地池继续服务。
+// 首次全量同步失败不阻断启动：后台按 PollInterval 自动重试，面板显示未连接并支持手动触发；
+// 同步成功前代理因无出口无法服务，但不影响进程与面板启动。
 func run(cfgJSON, proxyAddr, panelAddr string, syncClient syncpkg.Client, ready func()) error {
 	cfg, err := config.LoadWithBuildInfo(cfgJSON, BuildVersion, BuildTime, config.RoleTunnel)
 	if err != nil {
@@ -325,12 +326,8 @@ func run(cfgJSON, proxyAddr, panelAddr string, syncClient syncpkg.Client, ready 
 			PollInterval: cfg.PollInterval.Duration(),
 		})
 	}
-	if err := syncer.Start(ctx); err != nil {
-		return fmt.Errorf("initial sync: %w", err)
-	}
+	syncer.Start(ctx)
 	defer syncer.Close()
-	connected := newAtomicBool()
-	connected.Store(true)
 
 	dialer := &exitDialer{pool: exitPool, access: ctl, collector: collector, logger: runtimeLogger}
 	proxyServer, err := proxy.New(proxy.Config{
@@ -367,7 +364,7 @@ func run(cfgJSON, proxyAddr, panelAddr string, syncClient syncpkg.Client, ready 
 	p := panel.New(
 		&exitProvider{pool: exitPool},
 		&statsProvider{collector: collector},
-		&statusProvider{syncer: syncer, connected: connected},
+		&statusProvider{syncer: syncer},
 	)
 	// 注入访问控制 Provider，使面板支持白名单/黑名单/绕过名单的运行时热更新，写操作持久化到 Redis。
 	p.SetAccess(&accessProvider{ctl: ctl, store: accessStore})
@@ -377,6 +374,8 @@ func run(cfgJSON, proxyAddr, panelAddr string, syncClient syncpkg.Client, ready 
 	p.SetProxyConfig(&proxyConfigProvider{store: runtimeCfg, persistent: proxyConfigStore})
 	// 注入出口启停 Provider：面板手动禁用/启用写 Redis 真相源。
 	p.SetExitControl(&exitControlProvider{pool: exitPool, state: disabledStore})
+	// 注入同步触发器：neko-server 后启动时可在面板手动重新连接。
+	p.SetSync(syncer)
 	// 多实例同步：任一实例经面板改规则后广播到 Redis，所有实例订阅后重载内存规则；
 	// 30s 定时重载兜底 Pub/Sub 丢消息，保证最终一致。
 	if accessStore != nil {

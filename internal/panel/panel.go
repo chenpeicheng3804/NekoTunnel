@@ -49,6 +49,11 @@ type StatusProvider interface {
 	Connected() bool
 }
 
+// SyncProvider 允许面板手动触发一次同步（例如 neko-server 后启动后的重新连接）。
+type SyncProvider interface {
+	TriggerSync()
+}
+
 // AccessRules 是面板展示与编辑的访问控制规则。
 //
 // Whitelist 非空时只允许名单内客户端；Blacklist 优先于白名单；
@@ -104,6 +109,7 @@ type Panel struct {
 	logs        LogProvider
 	proxyConfig ProxyConfigProvider
 	exitControl ExitControlProvider
+	sync        SyncProvider
 }
 
 // New 创建 Panel。
@@ -134,15 +140,21 @@ func (p *Panel) SetExitControl(c ExitControlProvider) {
 	p.exitControl = c
 }
 
+// SetSync 注入同步触发器，使面板支持手动重新连接。
+func (p *Panel) SetSync(s SyncProvider) {
+	p.sync = s
+}
+
 // Handler 返回面板 API handler。
 func (p *Panel) Handler() http.Handler {
 	// Handler 返回面板 API 路由：/api/panel/exits、/api/panel/stats、/api/panel/status，
-	// 以及可选的白名单读写 /api/panel/access（access 注入后生效）。
+	// 以及同步触发、白名单读写等可选接口（对应 Provider 注入后生效）。
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/panel/exits", p.getExits)
 	mux.HandleFunc("POST /api/panel/exits/{id}/enabled", p.postExitEnabled)
 	mux.HandleFunc("GET /api/panel/stats", p.getStats)
 	mux.HandleFunc("GET /api/panel/status", p.getStatus)
+	mux.HandleFunc("POST /api/panel/sync", p.postSync)
 	mux.HandleFunc("GET /api/panel/access", p.getAccess)
 	mux.HandleFunc("POST /api/panel/access", p.postAccess)
 	mux.HandleFunc("GET /api/panel/logs", p.getLogs)
@@ -228,6 +240,16 @@ func (p *Panel) getStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": version, "connected": connected,
 	})
+}
+
+// postSync 手动触发一次同步；未注入 Provider 时返回 404。
+func (p *Panel) postSync(w http.ResponseWriter, _ *http.Request) {
+	if p.sync == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "sync not enabled"})
+		return
+	}
+	p.sync.TriggerSync()
+	writeJSON(w, http.StatusOK, map[string]any{"triggered": true})
 }
 
 // getLogs 返回按条件过滤的运行日志；未注入 Provider 时返回空列表。
